@@ -1,0 +1,87 @@
+# 1. 네임스페이스 생성
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: iperf3
+---
+# 2. iperf3 서버 배포 (Deployment)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: iperf3
+  name: server-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: server
+  template:
+    metadata:
+      labels:
+        app: server
+    spec:
+      containers:
+      - name: server
+        image: 127.0.0.1:5000/iperf3
+        imagePullPolicy: IfNotPresent
+        command: ["iperf3", "-s"]
+        ports:
+        - name: server  # 서비스의 targetPort와 매칭하기 위해 이름을 부여합니다.
+          containerPort: 5201
+      # 마스터 노드(control-plane)에서 실행하기 위한 설정
+      tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      # 프라이빗 레지스트리 인증을 위한 Secret 사용
+      imagePullSecrets:
+      - name: regcred
+---
+# 3. 서버에 접속하기 위한 통로 (Service)
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: iperf3
+  name: server-service
+spec:
+  selector:
+    app: server
+  ports:
+  - protocol: TCP
+    port: 5202
+    targetPort: server  # 서버 컨테이너의 포트 이름과 매칭됩니다.
+  type: ClusterIP
+---
+# 4. iperf3 클라이언트 배포 (Deployment)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: iperf3
+  name: client-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: client
+  template:
+    metadata:
+      labels:
+        app: client
+    spec:
+      containers:
+      - name: client
+        image: 127.0.0.1:5000/iperf3
+        imagePullPolicy: IfNotPresent
+        command: ["iperf3", "-c", "server-service"] # 서비스 이름을 통해 서버에 접속
+        ports:
+        - containerPort: 5203
+      # 마스터 노드(control-plane)에서 실행하기 위한 설정
+      tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      # 프라이빗 레지스트리 인증을 위한 Secret 사용
+      imagePullSecrets:
+      - name: regcred

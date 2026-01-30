@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hpa-cpu-test
+  namespace: web
+  labels:
+    app: hpa-cpu-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hpa-cpu-test
+  template:
+    metadata:
+      labels:
+        app: hpa-cpu-test
+    spec:
+      containers:
+      - name: cpu-stress
+        image: polinux/stress # stress를 사용하기 위한 이미지
+        command:
+          - sh
+          - -c
+          - |
+            #!/bin/bash
+            i=2
+            # 부하 증가를 한 번만 실행할 수 있도록 flag 추가
+            increase_done=false
+            while true; do
+              # CPU 부하 증가 (i가 5 이하일 때만 실행, 한 번만 증가)
+              if [ $i -le 5 ] && [ "$increase_done" = false ]; then
+                echo "CPU 부하 증가 중: $i"
+                stress --cpu 1 --timeout 30s &  # stress로 CPU 부하 증가
+                i=$((i + 1))  # 부하 증가
+                increase_done=true  # 부하 증가 완료 표시
+              fi
+
+              # 부하를 점진적으로 줄이기 위한 로직 (30초 후)
+              sleep 30
+
+              # 부하 감소 (i가 2를 초과한 후에만 실행)
+              if [ $i -gt 2 ]; then
+                echo "CPU 부하 감소 중: $i"
+                # stress 프로세스 종료
+                pkill stress  # stress 프로세스 종료
+                sleep 30
+                i=$((i - 2))  # 부하 감소
+              fi
+
+              # i가 0이면 종료
+              if [ $i -eq 0 ]; then
+                echo "CPU 부하 제거 완료: i = $i"
+                break  # 무한 루프 종료
+              fi
+            done
+        resources:
+          requests:
+            cpu: "200m"    # 최소 CPU 요청량
+          limits:
+            cpu: "400m"    # 최대 CPU 제한량
